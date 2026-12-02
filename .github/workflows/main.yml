@@ -1,0 +1,114 @@
+name: Build MagiskPatch Windows
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      magisk_tag:
+        description: "Magisk release tag"
+        required: false
+        default: "v31.1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      MAGISK_TAG: ${{ inputs.magisk_tag || 'v31.1' }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Fetch C compression libraries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path third_party | Out-Null
+          if (-not (Test-Path third_party/zlib)) {
+            git clone --depth 1 --branch v1.3.1 https://github.com/madler/zlib.git third_party/zlib
+          }
+          if (-not (Test-Path third_party/lz4)) {
+            git clone --depth 1 --branch v1.10.0 https://github.com/lz4/lz4.git third_party/lz4
+          }
+          if (-not (Test-Path third_party/bzip2)) {
+            git clone --depth 1 https://github.com/libarchive/bzip2.git third_party/bzip2
+          }
+          if (-not (Test-Path third_party/xz)) {
+            git clone --depth 1 --branch v5.6.3 https://github.com/tukaani-project/xz.git third_party/xz
+          }
+
+      - name: Fetch Magisk binaries and signing keys
+        shell: pwsh
+        run: |
+          $tag = $env:MAGISK_TAG
+          $abis = @("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+          foreach ($abi in $abis) {
+            New-Item -ItemType Directory -Force -Path "res/$abi" | Out-Null
+          }
+          New-Item -ItemType Directory -Force -Path "res/keys" | Out-Null
+
+          $keys = @("verity.x509.pem", "verity.pk8", "kernel.keyblock", "kernel_data_key.vbprivk")
+          foreach ($k in $keys) {
+            if (-not (Test-Path "res/keys/$k")) {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/topjohnwu/Magisk/$tag/tools/keys/$k" -OutFile "res/keys/$k"
+            }
+          }
+
+          if (-not (Test-Path "res/arm64-v8a/magiskinit")) {
+            $apk = Join-Path $env:RUNNER_TEMP "Magisk-$tag.apk"
+            Invoke-WebRequest -Uri "https://github.com/topjohnwu/Magisk/releases/download/$tag/Magisk-$tag.apk" -OutFile $apk
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($apk)
+            $map = @{
+              "libmagiskinit.so" = "magiskinit"
+              "libmagisk.so"     = "magisk"
+              "libinit-ld.so"    = "init-ld"
+            }
+            foreach ($abi in $abis) {
+              foreach ($k in $map.Keys) {
+                $entry = $zip.GetEntry("lib/$abi/$k")
+                if (-not $entry) { throw "Missing lib/$abi/$k in Magisk-$tag.apk" }
+                $dest = Join-Path $PWD "res/$abi/$($map[$k])"
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+              }
+            }
+            $zip.Dispose()
+            Remove-Item -Force $apk
+          }
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake
+        shell: cmd
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build magiskpatch.exe
+        shell: cmd
+        run: cmake --build build --target magiskpatch -j
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          & .\build\magiskpatch.exe version
+          Get-Item .\build\magiskpatch.exe | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magiskpatch-win-x64-${{ env.MAGISK_TAG }}
+          path: build/magiskpatch.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/magiskpatch.exe

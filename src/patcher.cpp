@@ -216,8 +216,6 @@ bool run_boot_patch(const PatchOptions &opts) {
         std::fprintf(stderr, "! Failed to read %s\n", input_abs.string().c_str());
         return false;
     }
-    std::string stock_sha1 = bytes_to_hex(sha1_hash(*input_raw));
-    input_raw.reset();
 
     ScopedWorkDir workdir;
     if (!workdir.valid()) {
@@ -226,10 +224,32 @@ bool run_boot_patch(const PatchOptions &opts) {
     }
 
     std::fprintf(stderr, "- Magisk v%s (%d) Boot Image Patcher\n", MAGISK_VERSION, MAGISK_VER_CODE);
+
+    std::filesystem::path work_input = input_abs;
+    std::string stock_sha1;
+    FileFormat outer_fmt = check_fmt(*input_raw);
+    if (fmt_compressed(outer_fmt)) {
+        std::fprintf(stderr, "- Detected compressed image [%s], decompressing\n", fmt2name(outer_fmt));
+        auto decompressed = decompress_bytes(outer_fmt, *input_raw);
+        if (!decompressed || decompressed->empty()) {
+            std::fprintf(stderr, "! Unable to decompress input image\n");
+            return false;
+        }
+        stock_sha1 = bytes_to_hex(sha1_hash(*decompressed));
+        work_input = workdir.path() / "stock_input.img";
+        if (!write_file(work_input, *decompressed)) {
+            std::fprintf(stderr, "! Unable to write decompressed image\n");
+            return false;
+        }
+    } else {
+        stock_sha1 = bytes_to_hex(sha1_hash(*input_raw));
+    }
+    input_raw.reset();
+
     std::fprintf(stderr, "- Unpacking boot image\n");
 
     bool vendor_boot = false;
-    int unpack_rc = boot_unpack(input_abs, false, false);
+    int unpack_rc = boot_unpack(work_input, false, false);
     if (unpack_rc == 3) {
         std::fprintf(stderr, "- Vendor boot image detected\n");
         vendor_boot = true;
@@ -390,9 +410,32 @@ bool run_boot_patch(const PatchOptions &opts) {
     }
 
     std::fprintf(stderr, "- Repacking boot image\n");
-    if (!boot_repack(input_abs, output_abs, false, opts.patch_vbmeta)) {
-        std::fprintf(stderr, "! Unable to repack boot image\n");
-        return false;
+    std::string out_ext = output_abs.extension().string();
+    std::transform(out_ext.begin(), out_ext.end(), out_ext.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    if (out_ext == ".lz4") {
+        std::filesystem::path raw_out = workdir.path() / "new-boot.img";
+        if (!boot_repack(work_input, raw_out, false, opts.patch_vbmeta)) {
+            std::fprintf(stderr, "! Unable to repack boot image\n");
+            return false;
+        }
+        auto raw_bytes = read_file(raw_out);
+        if (!raw_bytes) {
+            std::fprintf(stderr, "! Unable to read repacked boot image\n");
+            return false;
+        }
+        std::fprintf(stderr, "- Compressing output image [lz4]\n");
+        auto comp = compress_bytes(FileFormat::LZ4, *raw_bytes, false);
+        if (!comp || !write_file(output_abs, *comp)) {
+            std::fprintf(stderr, "! Unable to compress output image\n");
+            return false;
+        }
+    } else {
+        if (!boot_repack(work_input, output_abs, false, opts.patch_vbmeta)) {
+            std::fprintf(stderr, "! Unable to repack boot image\n");
+            return false;
+        }
     }
 
     std::fprintf(stderr, "- Output written to: %s\n", output_abs.string().c_str());

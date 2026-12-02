@@ -5,6 +5,7 @@ Native Windows C++20 CLI tool for patching Android boot images (`boot.img`, `ini
 ## Features
 
 - Direct one-command boot image patching matching Magisk v31.1 (`boot_patch.sh`)
+- Automatic decompression of compressed input boot images (`.lz4`, `.gz`, `.xz`, `.bz2`, `.lzma`, e.g. Samsung `boot.img.lz4`) and automatic LZ4 recompression when `-o` ends with `.lz4`
 - Embedded official Magisk v31.1 payloads for `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`
 - Automatic target architecture detection from kernel header or ramdisk ELF binaries
 - Optional external APK loading (`--apk Magisk.apk`)
@@ -16,6 +17,8 @@ Native Windows C++20 CLI tool for patching Android boot images (`boot.img`, `ini
 
 ```powershell
 magiskpatch.exe patch boot.img -o magisk_patched.img
+magiskpatch.exe patch boot.img.lz4 -o magisk_patched.img
+magiskpatch.exe patch boot.img.lz4 -o boot_patched.img.lz4 --patch-vbmeta
 ```
 
 Common options:

@@ -1,0 +1,22 @@
+#include "resource.h"
+
+IDR_KEY_VERITY_PEM       RCDATA "../res/keys/verity.x509.pem"
+IDR_KEY_VERITY_PK8       RCDATA "../res/keys/verity.pk8"
+IDR_KEY_CROS_KEYBLOCK    RCDATA "../res/keys/kernel.keyblock"
+IDR_KEY_CROS_PRIVKEY     RCDATA "../res/keys/kernel_data_key.vbprivk"
+
+IDR_ARM64_MAGISKINIT     RCDATA "../res/arm64-v8a/magiskinit"
+IDR_ARM64_MAGISK         RCDATA "../res/arm64-v8a/magisk"
+IDR_ARM64_INIT_LD        RCDATA "../res/arm64-v8a/init-ld"
+
+IDR_ARM32_MAGISKINIT     RCDATA "../res/armeabi-v7a/magiskinit"
+IDR_ARM32_MAGISK         RCDATA "../res/armeabi-v7a/magisk"
+IDR_ARM32_INIT_LD        RCDATA "../res/armeabi-v7a/init-ld"
+
+IDR_X86_64_MAGISKINIT    RCDATA "../res/x86_64/magiskinit"
+IDR_X86_64_MAGISK        RCDATA "../res/x86_64/magisk"
+IDR_X86_64_INIT_LD       RCDATA "../res/x86_64/init-ld"
+
+IDR_X86_MAGISKINIT       RCDATA "../res/x86/magiskinit"
+IDR_X86_MAGISK           RCDATA "../res/x86/magisk"
+IDR_X86_INIT_LD          RCDATA "../res/x86/init-ld"
